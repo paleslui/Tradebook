@@ -1,0 +1,21 @@
+# Production on hl1: `docker compose up -d --build` (scripts/deploy.sh does this for you).
+# Secrets live next to this file on the server, never in git:
+#   .env         SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, OWNER_EMAILS, DATABENTO_API_KEY, DATABENTO_MAX_COST
+#   .tunnel.env  TUNNEL_TOKEN=...   (Cloudflare Zero Trust → Tunnels; public hostname → http://app:8787)
+services:
+  app:
+    build: .
+    env_file: .env
+    volumes:
+      - ./data:/app/data          # downloaded candles, kept across deploys
+    ports:
+      - "127.0.0.1:8787:8787"     # only reachable from hl1 itself; the internet comes in through the tunnel
+    restart: unless-stopped
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    env_file: .tunnel.env
+    depends_on:
+      - app
+    restart: unless-stopped

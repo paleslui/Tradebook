@@ -2,10 +2,14 @@
  * Tradebook local API. Mounted inside the Vite dev/preview server (see vite.config.js)
  * and by server/index.js for a standalone production server.
  *
+ * Every endpoint except /api/config needs a logged-in user (Supabase access token in the Authorization header).
+ *
+ *   GET  /api/config             public: Supabase URL + publishable key for the browser
  *   GET  /api/providers
  *   GET  /api/candles?provider=databento&symbol=ES&start=2026-11-02&end=2026-11-06[&confirm=1]
  *   POST /api/candles/import   { symbol, bars: [{time,open,high,low,close,volume}] }
  */
+import { getUser, isOwner, supabaseConfig } from './auth.js';
 import { contiguousRuns, dayOf, daysBetween, nextDay, readDay, writeDay } from './cache.js';
 import { httpError } from './errors.js';
 import { getProvider, listProviders } from './providers/index.js';
@@ -47,14 +51,19 @@ const isComplete = (day) => Date.parse(`${nextDay(day)}T00:00:00Z`) <= Date.now(
 
 /** Identical requests already in flight share one result, so nothing is downloaded (or paid for) twice. */
 const inFlight = new Map();
-function getCandlesOnce(q) {
-  const key = ['provider', 'symbol', 'start', 'end', 'confirm'].map((k) => String(q.get(k) || '').toUpperCase()).join('|');
-  if (!inFlight.has(key)) inFlight.set(key, getCandles(q).finally(() => inFlight.delete(key)));
+function getCandlesOnce(q, user) {
+  const key = [user.id, ...['provider', 'symbol', 'start', 'end', 'confirm'].map((k) => String(q.get(k) || '').toUpperCase())].join('|');
+  if (!inFlight.has(key)) inFlight.set(key, getCandles(q, user).finally(() => inFlight.delete(key)));
   return inFlight.get(key);
 }
 
-async function getCandles(q) {
+/** Uploaded CSV candles are private to each user; everything else is shared. */
+const cacheIdFor = (provider, user) => (provider.id === 'csv' ? `csv/${user.id}` : provider.id);
+
+async function getCandles(q, user) {
   const provider = getProvider(q.get('provider') || 'demo');
+  if (provider.ownerOnly && !isOwner(user)) throw httpError(403, `${provider.name} is not available for your account.`);
+  const cacheId = cacheIdFor(provider, user);
   const symbol = String(q.get('symbol') || '').trim().toUpperCase();
   const start = q.get('start');
   const end = q.get('end') || start;
@@ -68,7 +77,7 @@ async function getCandles(q) {
   const byDay = new Map();
   const missing = [];
   for (const day of days) {
-    const cached = useCache ? await readDay(provider.id, symbol, day) : null;
+    const cached = useCache ? await readDay(cacheId, symbol, day) : null;
     if (cached) byDay.set(day, cached);
     else missing.push(day);
   }
@@ -96,7 +105,7 @@ async function getCandles(q) {
       for (const day of r.days) {
         const bars = grouped.get(day) || [];
         byDay.set(day, bars);
-        if (useCache && isComplete(day)) await writeDay(provider.id, symbol, day, bars);
+        if (useCache && isComplete(day)) await writeDay(cacheId, symbol, day, bars);
       }
       fetchedDays += r.days.length;
     }
@@ -106,7 +115,8 @@ async function getCandles(q) {
   return { provider: provider.id, symbol, start, end, bars, fetchedDays, cachedDays: days.length - missing.length, cost };
 }
 
-async function importCandles(req) {
+async function importCandles(req, user) {
+  const cacheId = `csv/${user.id}`;
   const { symbol: rawSymbol, bars } = await readJson(req);
   const symbol = String(rawSymbol || '').trim().toUpperCase();
   if (!symbol) throw httpError(400, 'symbol is required');
@@ -124,10 +134,10 @@ async function importCandles(req) {
 
   let days = 0;
   for (const [day, list] of groupByDay(clean)) {
-    const existing = (await readDay('csv', symbol, day)) || [];
+    const existing = (await readDay(cacheId, symbol, day)) || [];
     const merged = new Map(existing.map((b) => [b.time, b]));
     list.forEach((b) => merged.set(b.time, b));
-    await writeDay('csv', symbol, day, [...merged.values()].sort((a, b) => a.time - b.time));
+    await writeDay(cacheId, symbol, day, [...merged.values()].sort((a, b) => a.time - b.time));
     days++;
   }
   const times = clean.map((b) => b.time);
@@ -144,9 +154,16 @@ async function importCandles(req) {
 export async function handleApi(req, res) {
   const url = new URL(req.url, 'http://localhost');
   try {
-    if (req.method === 'GET' && url.pathname === '/api/providers') return send(res, 200, listProviders());
-    if (req.method === 'GET' && url.pathname === '/api/candles') return send(res, 200, await getCandlesOnce(url.searchParams));
-    if (req.method === 'POST' && url.pathname === '/api/candles/import') return send(res, 200, await importCandles(req));
+    if (req.method === 'GET' && url.pathname === '/api/config') {
+      const { url: supabaseUrl, key: supabaseKey } = supabaseConfig();
+      return send(res, 200, { supabaseUrl, supabaseKey });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/health') return send(res, 200, { ok: true });
+
+    const user = await getUser(req);
+    if (req.method === 'GET' && url.pathname === '/api/providers') return send(res, 200, listProviders(isOwner(user)));
+    if (req.method === 'GET' && url.pathname === '/api/candles') return send(res, 200, await getCandlesOnce(url.searchParams, user));
+    if (req.method === 'POST' && url.pathname === '/api/candles/import') return send(res, 200, await importCandles(req, user));
     return send(res, 404, { error: 'Not found' });
   } catch (e) {
     if (!e.status) console.error('[api]', e);

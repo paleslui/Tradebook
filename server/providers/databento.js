@@ -61,6 +61,7 @@ export default {
   name: 'Databento — CME futures',
   assetClasses: ['future'],
   needsKey: true,
+  ownerOnly: true, // CME data may not be shown to other users without a distribution licence
   configured: () => Boolean(process.env.DATABENTO_API_KEY),
   maxCost: () => Number(process.env.DATABENTO_MAX_COST || 1),
 

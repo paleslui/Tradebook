@@ -1,15 +1,32 @@
 # Tradebook
 
-A trading journal with backtesting, inspired by TradeZella. Journal data lives in the browser (`localStorage`); market data for backtesting is served by a small local API that runs inside the dev server.
+A trading journal with backtesting, inspired by TradeZella.
 
-## Run
+Live: https://tradebook.novus-opus.ch — runs on hl1 in Docker, reached through a Cloudflare Tunnel; accounts and data in Supabase.
+
+## Run locally
 
 ```bash
+cp .env.example .env     # fill in SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, OWNER_EMAILS
 npm install
 npm run dev
 ```
 
-Open the URL Vite prints (usually http://localhost:5173).
+Open the URL Vite prints (usually http://localhost:5173) and log in.
+
+## Deploy
+
+```bash
+npm run deploy           # rsync to hl1:~/tradebook, docker compose up -d --build, health check
+```
+
+On hl1, `~/tradebook/.env` holds the same keys as above (plus `DATABENTO_API_KEY`), and `~/tradebook/.tunnel.env` holds `TUNNEL_TOKEN=…` from Cloudflare Zero Trust → Tunnels. The tunnel's public hostname points to `http://app:8787`. Downloaded candles live in `~/tradebook/data` and survive deploys.
+
+## Accounts and data
+
+- Login (email + password, password reset) via Supabase Auth. Trades, journal notes and backtest sessions are stored in Supabase tables with row-level security, so each user only sees their own rows. Schema: `supabase/migrations/`.
+- The first login in a browser that still has data from the offline version offers to import it.
+- The API (`/api/*`) only answers logged-in users. Databento is only offered to accounts listed in `OWNER_EMAILS` (CME data may not be shown to other people without a distribution licence). Uploaded CSV candles are private to the user who uploaded them.
 
 - **Journal:** click **Add sample data** in the sidebar to explore with demo trades.
 - **Backtesting:** open **Backtesting**, create a session with **Demo data** to try it without an API key, or set up Databento (below) for real CME futures data.

@@ -3,6 +3,7 @@ import TradeForm from './components/TradeForm.jsx';
 import { sampleTrades } from './lib/sample.js';
 import { fmtMoney, summarize, tone } from './lib/stats.js';
 import { isBacktest, useStore } from './lib/store.js';
+import { supabase } from './lib/supabase.js';
 import Backtest from './pages/Backtest.jsx';
 import Calendar from './pages/Calendar.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -21,8 +22,8 @@ const PAGES = [
 
 const VIEWS = [['live', 'Live'], ['backtest', 'Backtest'], ['all', 'All']];
 
-export default function App() {
-  const store = useStore();
+export default function App({ user }) {
+  const store = useStore(user);
   const { notes } = store;
   const [page, setPage] = useState('dashboard');
   const [view, setView] = useState('live'); // which trades the analytics pages show
@@ -42,6 +43,11 @@ export default function App() {
   };
   const loadSample = () => store.addTrades(sampleTrades());
   const clearAll = () => confirm('Delete ALL trades, journal notes and backtest sessions? This cannot be undone.') && store.clearAll();
+  const signOut = () => supabase().auth.signOut();
+  const importLocal = async () => {
+    const n = await store.importLocal();
+    if (n) alert(`Imported ${n} trades from this browser into your account.`);
+  };
 
   return (
     <div className="app">
@@ -68,10 +74,34 @@ export default function App() {
             <button className="link" onClick={loadSample}>Add sample data</button>
             {store.trades.length > 0 && <button className="link danger" onClick={clearAll}>Clear all</button>}
           </div>
+          <div className="account">
+            <span className="muted small" title={user.email}>{user.email}</span>
+            <button className="link" onClick={signOut}>Log out</button>
+          </div>
         </div>
       </aside>
 
       <main className="main">
+        {store.error && (
+          <div className="banner neg-banner">
+            <span>{store.error}</span>
+            <div className="row">
+              <button className="link" onClick={store.reload}>Reload</button>
+              <button className="link" onClick={store.clearError}>Dismiss</button>
+            </div>
+          </div>
+        )}
+        {store.localPending && (
+          <div className="banner">
+            <span>This browser still has {store.localPending.trades.length} trades from the offline version of Tradebook.</span>
+            <div className="row">
+              <button className="btn primary" onClick={importLocal}>Import into my account</button>
+              <button className="link" onClick={store.dismissLocal}>Not now</button>
+            </div>
+          </div>
+        )}
+        {store.loading && <p className="muted">Loading your data…</p>}
+        {!store.loading && <>
         {page === 'dashboard' && (
           <Dashboard trades={trades} onEdit={setEditing} onOpenDay={openDay} onLoadSample={loadSample} onAdd={() => setEditing({})} />
         )}
@@ -92,6 +122,7 @@ export default function App() {
         )}
         {page === 'reports' && <Reports trades={trades} />}
         {page === 'backtest' && <Backtest store={store} onEdit={setEditing} />}
+        </>}
       </main>
 
       {editing && (

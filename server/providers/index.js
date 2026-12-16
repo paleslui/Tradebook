@@ -17,8 +17,9 @@ export function getProvider(id) {
   return p;
 }
 
-export const listProviders = () =>
-  PROVIDERS.map((p) => ({
+/** Paid providers are only offered to owners (see OWNER_EMAILS). */
+export const listProviders = (owner) =>
+  PROVIDERS.filter((p) => owner || !p.ownerOnly).map((p) => ({
     id: p.id,
     name: p.name,
     assetClasses: p.assetClasses,
