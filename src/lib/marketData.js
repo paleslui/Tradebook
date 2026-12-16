@@ -1,11 +1,12 @@
-/** Browser client for the local market-data API (server/api.js). */
+/** Browser client for the market-data API (server/api.js). Sends the login token with every call. */
+import { authHeader } from './supabase.js';
 
-async function request(url, opts) {
+async function request(url, opts = {}) {
   let res;
   try {
-    res = await fetch(url, opts);
+    res = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...(await authHeader()) } });
   } catch {
-    throw new Error('Could not reach the local API. Is `npm run dev` running?');
+    throw new Error('Could not reach the Tradebook server.');
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
