@@ -9,6 +9,7 @@ import Calendar from './pages/Calendar.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Journal from './pages/Journal.jsx';
 import Reports from './pages/Reports.jsx';
+import Settings from './pages/Settings.jsx';
 import Trades from './pages/Trades.jsx';
 
 const PAGES = [
@@ -18,6 +19,7 @@ const PAGES = [
   ['journal', 'Journal', '✎'],
   ['reports', 'Reports', '◔'],
   ['backtest', 'Backtesting', '⏵'],
+  ['settings', 'Settings', '⚙'],
 ];
 
 const VIEWS = [['live', 'Live'], ['backtest', 'Backtest'], ['all', 'All']];
@@ -122,6 +124,7 @@ export default function App({ user }) {
         )}
         {page === 'reports' && <Reports trades={trades} />}
         {page === 'backtest' && <Backtest store={store} onEdit={setEditing} />}
+        {page === 'settings' && <Settings user={user} />}
         </>}
       </main>
 
