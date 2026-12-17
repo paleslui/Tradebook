@@ -3,13 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "A trading journal with backtesting: log trades, analyse P&L, and replay historical futures data.",
+  "description": "A trading journal with backtesting. Static app on Cloudflare Pages, data and API on Supabase.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "start": "node --env-file-if-exists=.env server/index.js",
-    "deploy": "bash scripts/deploy.sh"
+    "deploy": "vite build && npx wrangler@latest pages deploy dist --project-name tradebook --branch main",
+    "deploy:api": "supabase functions deploy api --no-verify-jwt --use-api --project-ref owbkhrdsucyexlvlrdca"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",
@@ -20,8 +20,5 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.0",
     "vite": "^5.4.0"
-  },
-  "engines": {
-    "node": ">=22.9"
   }
 }

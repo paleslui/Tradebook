@@ -1,9 +1,9 @@
 /**
- * Demo provider: deterministic, made-up 1-minute bars for any symbol, so replay works without an API key.
- * Mimics a futures session: Sunday–Friday, with a daily break 21:00–22:00 UTC.
+ * Demo market data: deterministic, made-up 1-minute bars for any symbol, generated in the browser,
+ * so backtesting works without a data subscription. Mimics a futures session: Sunday–Friday,
+ * daily break 21:00–22:00 UTC.
  */
-import { instrumentFor, roundToTick } from '../../src/lib/instruments.js';
-import { daysBetween } from '../cache.js';
+import { instrumentFor, roundToTick } from './instruments.js';
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -59,16 +59,24 @@ function dayBars(symbol, day) {
   return bars;
 }
 
-export default {
+const nextDay = (day) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
+/** All bars from start to end (inclusive UTC days), in the same shape the API returns. */
+export function demoCandles({ symbol, start, end }) {
+  const sym = String(symbol || '').trim().toUpperCase();
+  const bars = [];
+  for (let d = start; d <= end; d = nextDay(d)) bars.push(...dayBars(sym, d));
+  return { provider: 'demo', symbol: sym, start, end, bars, fetchedDays: 0, cachedDays: 0, cost: 0 };
+}
+
+export const DEMO_PROVIDER = {
   id: 'demo',
   name: 'Demo data (made up)',
   assetClasses: ['future', 'stock', 'forex', 'crypto'],
   needsKey: false,
-  cache: false,
-  configured: () => true,
-
-  async fetchRange({ symbol, start, end }) {
-    const days = daysBetween(start, end).slice(0, -1); // end is exclusive
-    return days.flatMap((d) => dayBars(symbol, d));
-  },
+  configured: true,
 };

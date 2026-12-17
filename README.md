@@ -2,34 +2,49 @@
 
 A trading journal with backtesting, inspired by TradeZella.
 
-Live: https://tradebook.novus-opus.ch — runs on hl1 in Docker, reached through a Cloudflare Tunnel; accounts and data in Supabase.
+Live: https://tradebook.novus-opus.ch
+
+## How it runs
+
+| Part | Where | Cost |
+|---|---|---|
+| Web app (static build) | Cloudflare Pages, project `tradebook` | free |
+| Login, trades, notes, sessions | Supabase (Postgres + Auth, row-level security) | free plan |
+| Market-data API | Supabase Edge Function `api` (`supabase/functions/api`) | free plan |
+| Candle cache | Supabase Storage, private bucket `candles` | free plan (1 GB) |
+| Demo candles | generated in the browser (`src/lib/demoData.js`) | – |
+
+Nothing runs on a home server, so the site is up 24/7.
 
 ## Run locally
 
 ```bash
-cp .env.example .env     # fill in SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, OWNER_EMAILS
 npm install
-npm run dev
+npm run dev        # http://localhost:5173, uses the live Supabase project
 ```
-
-Open the URL Vite prints (usually http://localhost:5173) and log in.
 
 ## Deploy
 
 ```bash
-npm run deploy           # rsync to hl1:~/tradebook, docker compose up -d --build, health check
+npm run deploy       # build + upload to Cloudflare Pages (needs `npx wrangler login` once)
+npm run deploy:api   # deploy the Edge Function (needs the Supabase CLI, logged in)
 ```
 
-On hl1, `~/tradebook/.env` holds the same keys as above (plus `DATABENTO_API_KEY`), and `~/tradebook/.tunnel.env` holds `TUNNEL_TOKEN=…` from Cloudflare Zero Trust → Tunnels. The tunnel's public hostname points to `http://app:8787`. Downloaded candles live in `~/tradebook/data` and survive deploys.
+Database changes live in `supabase/migrations/` (apply with `supabase db query --linked -f <file>`).
+
+Edge Function secrets (never in git):
+
+```bash
+supabase secrets set --project-ref owbkhrdsucyexlvlrdca OWNER_EMAILS=you@example.com
+supabase secrets set --project-ref owbkhrdsucyexlvlrdca DATABENTO_API_KEY=db-... DATABENTO_MAX_COST=1
+```
 
 ## Accounts and data
 
-- Login (email + password, password reset) via Supabase Auth. Trades, journal notes and backtest sessions are stored in Supabase tables with row-level security, so each user only sees their own rows. Schema: `supabase/migrations/`.
+- Email + password login, password reset, and password change under **Settings**. Each user only sees their own rows (row-level security).
 - The first login in a browser that still has data from the offline version offers to import it.
-- The API (`/api/*`) only answers logged-in users. Databento is only offered to accounts listed in `OWNER_EMAILS` (CME data may not be shown to other people without a distribution licence). Uploaded CSV candles are private to the user who uploaded them.
-
-- **Journal:** click **Add sample data** in the sidebar to explore with demo trades.
-- **Backtesting:** open **Backtesting**, create a session with **Demo data** to try it without an API key, or set up Databento (below) for real CME futures data.
+- The API only answers logged-in users. Databento is only offered to accounts in `OWNER_EMAILS` (CME data may not be shown to other people without a distribution licence). Uploaded CSV candles are private to the user who uploaded them.
+- Supabase emails (confirmation, reset) currently use Supabase's built-in sender, which only delivers to members of the Supabase organization. Before inviting other users, set up custom SMTP.
 
 ## Features
 
@@ -73,25 +88,25 @@ Tradebook uses the continuous highest-volume contract (`ES.v.0`), so rolls happe
 ## Structure
 
 ```
-server/
-  api.js                /api/providers, /api/candles, /api/candles/import
-  cache.js              per-day candle cache in data/cache/
-  providers/            databento.js, demo.js, csv.js — add new markets here
-  index.js              standalone server (npm run build && npm start)
+supabase/
+  migrations/           tables + row-level security, candles bucket
+  functions/api/        market-data API: providers, candles (cached), CSV import
 src/
   App.jsx               sidebar, page switching, live/backtest switch, trade modal
-  lib/store.js          trades, notes, sessions + localStorage
+  config.js             Supabase URL + publishable key (public by design)
+  lib/store.js          trades, notes, sessions in Supabase
   lib/stats.js          P&L and statistics
   lib/instruments.js    futures specs (point value, tick size)
   lib/candles.js        time zones, timeframe aggregation, candle CSV parser
-  lib/marketData.js     browser client for the local API
+  lib/demoData.js       demo candles generated in the browser
+  lib/marketData.js     client for the API
   components/           charts, replay chart (lightweight-charts), trade table, trade form
-  pages/                Dashboard, Trades, Calendar, Journal, Reports, Backtest, ReplaySession
+  pages/                Dashboard, Trades, Calendar, Journal, Reports, Backtest, ReplaySession, Settings, Login
 ```
 
 ### Adding a market
 
-Create `server/providers/<name>.js` exporting `{ id, name, assetClasses, needsKey, configured(), fetchRange({ symbol, start, end }) }` that returns 1-minute bars `[{ time, open, high, low, close, volume }]` (time = unix seconds), and register it in `server/providers/index.js`. Candidates: Alpaca (US stocks, free tier), Binance (crypto, free), OANDA (forex).
+Add a provider object in `supabase/functions/api/index.ts` with `fetchRange({ symbol, start, end })` returning 1-minute bars `[{ time, open, high, low, close, volume }]` (time = unix seconds), and add it to `PROVIDERS`. Candidates: Alpaca (US stocks, free tier), Binance (crypto, free), OANDA (forex).
 
 ## Next steps
 
