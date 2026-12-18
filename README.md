@@ -4,6 +4,12 @@ A trading journal with backtesting, inspired by TradeZella.
 
 Live: https://tradebook.novus-opus.ch
 
+![Dashboard](docs/dashboard.png)
+
+![Backtesting replay](docs/backtest.png)
+
+*Screenshots use generated demo data.*
+
 ## How it runs
 
 | Part | Where | Cost |
@@ -115,3 +121,12 @@ Add a provider object in `supabase/functions/api/index.ts` with `fetchRange({ sy
 - Drawing tools and indicators on the replay chart (VWAP, EMAs, session levels)
 - Automated backtests from written rules
 - Backend + auth (e.g. Supabase) so journal data syncs across devices
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how the app is protected and how to report a vulnerability.
+
+## License
+
+[MIT](LICENSE) © 2026 Luigi Palese. Charts by [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) (Apache 2.0).
+

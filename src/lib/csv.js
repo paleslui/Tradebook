@@ -4,7 +4,9 @@ export const FIELDS = ['date', 'time', 'symbol', 'side', 'qty', 'entry', 'exit',
 const NUMERIC = ['qty', 'entry', 'exit', 'fees', 'multiplier'];
 
 const esc = (v) => {
-  const s = v == null ? '' : String(v);
+  let s = v == null ? '' : String(v);
+  // Stop spreadsheet formula injection: a cell starting with = + - @ (or tab/CR) would run as a formula in Excel.
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

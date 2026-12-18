@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase.js';
+import { passwordProblem } from './Settings.jsx';
 
 /**
  * mode: 'signin' | 'signup' | 'reset' | 'newPassword'
@@ -24,6 +25,8 @@ export default function Login({ initialMode = 'signin', onDone }) {
       if (mode === 'signin') {
         const { error } = await auth.signInWithPassword({ email, password });
         if (error) throw error;
+      } else if ((mode === 'signup' || mode === 'newPassword') && passwordProblem(password)) {
+        throw new Error(passwordProblem(password));
       } else if (mode === 'signup') {
         const { data, error } = await auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } });
         if (error) throw error;
@@ -69,6 +72,9 @@ export default function Login({ initialMode = 'signin', onDone }) {
           </label>
         )}
 
+        {(mode === 'signup' || mode === 'newPassword') && (
+          <p className="small muted">At least 8 characters, with upper case, lower case and a digit.</p>
+        )}
         {msg && <p className={`small ${msg.ok ? 'pos' : 'neg'}`}>{msg.text}</p>}
         <button className="btn primary block" disabled={busy}>{busy ? '…' : buttons[mode]}</button>
 

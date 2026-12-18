@@ -5,3 +5,7 @@ data
 .DS_Store
 .tunnel.env
 supabase/.temp
+.env.*
+!.env.example
+*.pem
+*.key

@@ -26,11 +26,24 @@ const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE
 });
 
 // ---- helpers ------------------------------------------------------------------
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
+/** Browsers may only call the API from these sites (the token is still what grants access). */
+const ALLOWED_ORIGINS = [
+  /^https:\/\/tradebook\.novus-opus\.ch$/,
+  /^https:\/\/([a-z0-9-]+\.)?tradebook-beg\.pages\.dev$/,
+  /^http:\/\/localhost:5173$/,
+];
+const corsFor = (origin: string | null) => ({
+  ...(origin && ALLOWED_ORIGINS.some((re) => re.test(origin)) ? { 'Access-Control-Allow-Origin': origin } : {}),
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-};
+  'Access-Control-Max-Age': '86400',
+  Vary: 'Origin',
+});
+
+const SYMBOL_RE = /^[A-Z0-9][A-Z0-9._-]{0,19}$/; // ES, MNQ, 6E, BTC-USD, BRK.B …
+const MAX_IMPORT_BARS = 50_000; // per request (the browser sends big files in chunks)
+const MAX_IMPORT_DAYS = 400; // per request
+const MAX_BODY_BYTES = 8_000_000;
 
 class HttpError extends Error {
   constructor(public status: number, message: string, public extra: Record<string, unknown> = {}) {
@@ -38,8 +51,19 @@ class HttpError extends Error {
   }
 }
 
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+const json = (status: number, body: unknown, cors: Record<string, string>) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  });
+
+function parseSymbol(raw: unknown) {
+  const symbol = String(raw || '').trim().toUpperCase();
+  if (!SYMBOL_RE.test(symbol) || symbol.includes('..')) {
+    throw new HttpError(400, 'Invalid symbol (letters, digits, . _ - only, max 20 characters)');
+  }
+  return symbol;
+}
 
 const nextDay = (day: string) => {
   const d = new Date(`${day}T00:00:00Z`);
@@ -78,8 +102,7 @@ function groupByDay(bars: Bar[]) {
 /** A day is only cached once it is fully in the past, so partial days get re-fetched. */
 const isComplete = (day: string) => Date.parse(`${nextDay(day)}T00:00:00Z`) <= Date.now() - 24 * 3600e3;
 
-const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, '_');
-const pathFor = (cacheId: string, symbol: string, day: string) => `${cacheId}/${safe(symbol)}/${day}.json`;
+const pathFor = (cacheId: string, symbol: string, day: string) => `${cacheId}/${symbol}/${day}.json`; // symbol and day are validated
 
 async function readDay(cacheId: string, symbol: string, day: string): Promise<Bar[] | null> {
   const { data, error } = await admin.storage.from(BUCKET).download(pathFor(cacheId, symbol, day));
@@ -202,10 +225,9 @@ async function getCandles(q: URLSearchParams, user: User) {
   const provider = getProvider(q.get('provider') || '');
   if (provider.ownerOnly && !isOwner(user)) throw new HttpError(403, `${provider.name} is not available for your account.`);
   const cacheId = provider.id === 'csv' ? `csv/${user.id}` : provider.id;
-  const symbol = String(q.get('symbol') || '').trim().toUpperCase();
+  const symbol = parseSymbol(q.get('symbol'));
   const start = q.get('start') || '';
   const end = q.get('end') || start;
-  if (!symbol) throw new HttpError(400, 'symbol is required');
   if (!DAY_RE.test(start) || !DAY_RE.test(end)) throw new HttpError(400, 'start and end must be YYYY-MM-DD');
   const days = daysBetween(start, end);
   if (!days.length) throw new HttpError(400, 'end is before start');
@@ -250,24 +272,29 @@ function getCandlesOnce(q: URLSearchParams, user: User) {
 }
 
 async function importCandles(req: Request, user: User) {
+  if (Number(req.headers.get('content-length') || 0) > MAX_BODY_BYTES) throw new HttpError(413, 'Upload too large; send it in smaller parts.');
+  const raw = await req.text();
+  if (raw.length > MAX_BODY_BYTES) throw new HttpError(413, 'Upload too large; send it in smaller parts.');
   let body: { symbol?: string; bars?: Bar[] };
   try {
-    body = await req.json();
+    body = JSON.parse(raw);
   } catch {
     throw new HttpError(400, 'Body must be JSON');
   }
-  const symbol = String(body.symbol || '').trim().toUpperCase();
-  if (!symbol) throw new HttpError(400, 'symbol is required');
+  const symbol = parseSymbol(body.symbol);
   if (!Array.isArray(body.bars) || !body.bars.length) throw new HttpError(400, 'bars must be a non-empty array');
+  if (body.bars.length > MAX_IMPORT_BARS) throw new HttpError(413, `At most ${MAX_IMPORT_BARS} bars per request.`);
   const clean = body.bars
     .map((b) => ({
       time: Math.floor(Number(b.time)), open: Number(b.open), high: Number(b.high), low: Number(b.low),
       close: Number(b.close), volume: Number(b.volume) || 0,
     }))
-    .filter((b) => b.time > 0 && [b.open, b.high, b.low, b.close].every(Number.isFinite));
+    // plausible timestamps only: 1970 … 2100
+    .filter((b) => b.time > 0 && b.time < 4102444800 && [b.open, b.high, b.low, b.close, b.volume].every(Number.isFinite));
 
   const cacheId = `csv/${user.id}`;
   const groups = [...groupByDay(clean)];
+  if (groups.length > MAX_IMPORT_DAYS) throw new HttpError(413, `At most ${MAX_IMPORT_DAYS} days per request.`);
   await Promise.all(groups.map(async ([day, list]) => {
     const existing = (await readDay(cacheId, symbol, day)) || [];
     const merged = new Map(existing.map((b) => [b.time, b]));
@@ -283,24 +310,25 @@ async function importCandles(req: Request, user: User) {
 }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  const cors = corsFor(req.headers.get('origin'));
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const url = new URL(req.url);
   const route = url.pathname.replace(/^.*\/api/, '') || '/';
   try {
-    if (route === '/health') return json(200, { ok: true });
+    if (route === '/health') return json(200, { ok: true }, cors);
     const user = await getUser(req);
     if (req.method === 'GET' && route === '/providers') {
       const owner = isOwner(user);
       return json(200, PROVIDERS.filter((p) => owner || !p.ownerOnly).map((p) => ({
         id: p.id, name: p.name, assetClasses: p.assetClasses, needsKey: p.needsKey, configured: p.configured(),
-      })));
+      })), cors);
     }
-    if (req.method === 'GET' && route === '/candles') return json(200, await getCandlesOnce(url.searchParams, user));
-    if (req.method === 'POST' && route === '/candles/import') return json(200, await importCandles(req, user));
-    return json(404, { error: 'Not found' });
+    if (req.method === 'GET' && route === '/candles') return json(200, await getCandlesOnce(url.searchParams, user), cors);
+    if (req.method === 'POST' && route === '/candles/import') return json(200, await importCandles(req, user), cors);
+    return json(404, { error: 'Not found' }, cors);
   } catch (e) {
-    if (e instanceof HttpError) return json(e.status, { error: e.message, ...e.extra });
+    if (e instanceof HttpError) return json(e.status, { error: e.message, ...e.extra }, cors);
     console.error(e);
-    return json(500, { error: (e as Error).message || 'Server error' });
+    return json(500, { error: 'Server error' }, cors); // details stay in the function logs
   }
 });
