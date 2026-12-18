@@ -128,5 +128,10 @@ See [SECURITY.md](SECURITY.md) for how the app is protected and how to report a 
 
 ## License
 
-[MIT](LICENSE) © 2026 Luigi Palese. Charts by [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) (Apache 2.0).
+Dual-licensed under either of:
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option. © 2026 Luigi Palese. Charts by [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) (Apache 2.0).
 

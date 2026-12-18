@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "description": "A trading journal with backtesting. Static app on Cloudflare Pages, data and API on Supabase.",
+  "license": "MIT OR Apache-2.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
