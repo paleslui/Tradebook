@@ -128,10 +128,15 @@ See [SECURITY.md](SECURITY.md) for how the app is protected and how to report a 
 
 ## License
 
-Dual-licensed under either of:
+Copyright © 2026 Luigi Palese.
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
+Licensed under the GNU Affero General Public License, version 3 ([LICENSE](LICENSE)).
+You may use, study and change this software. If you distribute it, or run a
+modified version as a network service, you must publish your source under the
+same license.
 
-at your option. © 2026 Luigi Palese. Charts by [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) (Apache 2.0).
+Versions published before 20 December 2026 were dual-licensed MIT or Apache-2.0.
 
+For other licensing terms, write to info@novus-opus.ch.
+
+Charts by [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) (Apache 2.0).
