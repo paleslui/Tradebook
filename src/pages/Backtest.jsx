@@ -2,24 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { MARKET_TZ, parseCandleCSV, shiftDay } from '../lib/candles.js';
 import { todayISO } from '../lib/dates.js';
 import { FUTURES } from '../lib/instruments.js';
+import { DEMO_PROVIDER } from '../lib/demoData.js';
 import { fetchProviders, importCandles } from '../lib/marketData.js';
 import { fmtMoney, fmtPct, summarize, tone } from '../lib/stats.js';
 import { newId } from '../lib/store.js';
 import ReplaySession from './ReplaySession.jsx';
 
-export default function Backtest({ store, onEdit }) {
+export default function Backtest({ store, onEdit, demo = false }) {
   const [activeId, setActiveId] = useState(null);
   const active = store.sessions.find((s) => s.id === activeId);
   if (active) return <ReplaySession key={active.id} session={active} store={store} onEdit={onEdit} onExit={() => setActiveId(null)} />;
-  return <SessionList store={store} onOpen={setActiveId} />;
+  return <SessionList store={store} onOpen={setActiveId} demo={demo} />;
 }
 
-function SessionList({ store, onOpen }) {
+function SessionList({ store, onOpen, demo }) {
   const [providers, setProviders] = useState([]);
   const [apiError, setApiError] = useState('');
 
   useEffect(() => {
-    fetchProviders().then(setProviders).catch((e) => setApiError(e.message));
+    // The demo never calls the API: made-up candles only.
+    if (demo) setProviders([DEMO_PROVIDER]);
+    else fetchProviders().then(setProviders).catch((e) => setApiError(e.message));
   }, []);
 
   const sessions = [...store.sessions].sort((a, b) => b.createdAt - a.createdAt);
@@ -67,7 +70,9 @@ function SessionList({ store, onOpen }) {
 
         <div>
           <NewSession providers={providers} onCreate={(s) => { store.saveSession(s); onOpen(s.id); }} />
-          <CsvUpload />
+          {demo
+            ? <section className="card"><h3>Your own data</h3><p className="muted small">With an account you can upload 1-minute candles from any vendor as CSV and replay them here. The demo only uses made-up prices.</p></section>
+            : <CsvUpload />}
         </div>
       </div>
     </div>

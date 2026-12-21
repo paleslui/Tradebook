@@ -10,7 +10,11 @@
  *   <provider>/<SYMBOL>/<YYYY-MM-DD>.json      shared (e.g. databento)
  *   csv/<user id>/<SYMBOL>/<YYYY-MM-DD>.json   private uploads
  *
- * Secrets (supabase secrets set …): OWNER_EMAILS, DATABENTO_API_KEY, DATABENTO_MAX_COST
+ * Secrets (supabase secrets set …): OWNER_EMAILS, DATABENTO_API_KEY, DATABENTO_MAX_COST,
+ * DATABENTO_MONTHLY_BUDGET (USD, default 20).
+ *
+ * Security: users with a verified authenticator must present a two-factor session (aal2) for every
+ * route; paid data additionally requires two-factor login and stays under the monthly budget.
  * Demo data is generated in the browser and never reaches this function.
  */
 import { createClient, type User } from 'npm:@supabase/supabase-js@2';
@@ -118,13 +122,25 @@ async function writeDay(cacheId: string, symbol: string, day: string, bars: Bar[
 }
 
 // ---- auth ---------------------------------------------------------------------
-async function getUser(req: Request): Promise<User> {
+type Caller = User & { aal: string };
+
+/** Verifies the token with Supabase Auth, then reads the assurance level from the (now trusted) token. */
+async function getUser(req: Request): Promise<Caller> {
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  if (!token) throw new HttpError(401, 'Please log in.');
+  if (!token || token.length > 4096) throw new HttpError(401, 'Please log in.');
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) throw new HttpError(401, 'Your login has expired. Please log in again.');
-  return data.user;
+  let aal = 'aal1';
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    aal = payload.aal || 'aal1';
+  } catch { /* keep aal1 */ }
+  const user = { ...data.user, aal };
+  if (hasMfa(user) && aal !== 'aal2') throw new HttpError(401, 'Two-factor login required.');
+  return user;
 }
+
+const hasMfa = (u: User) => (u.factors || []).some((f) => f.status === 'verified');
 
 function isOwner(user: User) {
   const owners = (Deno.env.get('OWNER_EMAILS') || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -218,12 +234,29 @@ function getProvider(id: string) {
   return p;
 }
 
+// ---- spending ledger ------------------------------------------------------------
+const month = () => new Date().toISOString().slice(0, 7);
+
+async function monthSpend(provider: string) {
+  const { data, error } = await admin.from('api_spend').select('usd').eq('provider', provider).eq('month', month()).maybeSingle();
+  if (error) throw new Error(`spend lookup failed: ${error.message}`);
+  return Number(data?.usd || 0);
+}
+
+async function addSpend(provider: string, usd: number) {
+  const { error } = await admin.rpc('add_api_spend', { p_provider: provider, p_month: month(), p_usd: usd });
+  if (error) throw new Error(`spend booking failed: ${error.message}`);
+}
+
 // ---- routes -------------------------------------------------------------------
 const inFlight = new Map<string, Promise<unknown>>();
 
-async function getCandles(q: URLSearchParams, user: User) {
+async function getCandles(q: URLSearchParams, user: Caller) {
   const provider = getProvider(q.get('provider') || '');
   if (provider.ownerOnly && !isOwner(user)) throw new HttpError(403, `${provider.name} is not available for your account.`);
+  if (provider.estimateCost && (user as Caller).aal !== 'aal2') {
+    throw new HttpError(403, 'Paid data needs two-factor login. Turn it on under Settings.');
+  }
   const cacheId = provider.id === 'csv' ? `csv/${user.id}` : provider.id;
   const symbol = parseSymbol(q.get('symbol'));
   const start = q.get('start') || '';
@@ -244,12 +277,18 @@ async function getCandles(q: URLSearchParams, user: User) {
     const runs = contiguousRuns(missing).map((run) => ({ symbol, start: run[0], end: nextDay(run[run.length - 1]), days: run }));
     if (provider.estimateCost) {
       for (const r of runs) cost += await provider.estimateCost(r);
+      const spent = await monthSpend(provider.id);
+      const budget = Number(Deno.env.get('DATABENTO_MONTHLY_BUDGET') || 20);
+      if (spent + cost > budget) {
+        throw new HttpError(402, `Monthly data budget reached: $${spent.toFixed(2)} of $${budget.toFixed(2)} used, this download would cost about $${cost.toFixed(2)}.`);
+      }
       if (cost > provider.maxCost!() && q.get('confirm') !== '1') {
         throw new HttpError(402, `Downloading this range costs about $${cost.toFixed(2)}, above your limit of $${provider.maxCost!().toFixed(2)}.`, {
           cost, needsConfirm: true,
         });
       }
     }
+    if (cost > 0) await addSpend(provider.id, cost); // booked before downloading, so failures can't be used to bypass the budget
     for (const r of runs) {
       const grouped = groupByDay(await provider.fetchRange(r));
       await Promise.all(r.days.map(async (day) => {
@@ -265,7 +304,7 @@ async function getCandles(q: URLSearchParams, user: User) {
 }
 
 /** Identical requests already in flight share one result, so nothing is downloaded (or paid for) twice. */
-function getCandlesOnce(q: URLSearchParams, user: User) {
+function getCandlesOnce(q: URLSearchParams, user: Caller) {
   const key = [user.id, ...['provider', 'symbol', 'start', 'end', 'confirm'].map((k) => String(q.get(k) || '').toUpperCase())].join('|');
   if (!inFlight.has(key)) inFlight.set(key, getCandles(q, user).finally(() => inFlight.delete(key)));
   return inFlight.get(key)!;

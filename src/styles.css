@@ -253,3 +253,14 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
 /* Settings */
 .settings { max-width: 560px; }
 .settings .kv strong { font-weight: 500; }
+
+/* Demo mode */
+.demo-banner { background: rgba(255, 179, 64, 0.12); border-color: rgba(255, 179, 64, 0.45); }
+.demo-banner a.btn { text-decoration: none; padding: 6px 12px; }
+.pill.demo-pill { background: rgba(255, 179, 64, 0.18); color: #ffc46b; }
+.demo-link { text-align: center; text-decoration: none; margin-top: 4px; }
+a.link { text-decoration: none; }
+a.btn { color: var(--text); }
+a.btn:hover { color: var(--text); }
+.mfa-qr { width: 180px; height: 180px; background: #fff; border-radius: 10px; padding: 8px; display: block; margin: 6px 0 10px; }
+.mfa-secret { word-break: break-all; user-select: all; }

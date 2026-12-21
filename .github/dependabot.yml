@@ -1,4 +1,5 @@
-# Weekly pull requests for outdated or vulnerable dependencies.
+# Weekly pull requests for outdated or vulnerable npm dependencies.
+# (No GitHub Actions workflows in this repo, so no github-actions ecosystem.)
 version: 2
 updates:
   - package-ecosystem: npm
@@ -9,7 +10,3 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly

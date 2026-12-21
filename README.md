@@ -2,13 +2,19 @@
 
 A trading journal with backtesting, inspired by TradeZella.
 
-Live: https://tradebook.novus-opus.ch
+Live: https://tradebook.novus-opus.ch · **Try the demo, no account needed: https://tradebook.novus-opus.ch/demo**
+
+![Backtesting replay in the demo](docs/replay.gif)
 
 ![Dashboard](docs/dashboard.png)
 
 ![Backtesting replay](docs/backtest.png)
 
-*Screenshots use generated demo data.*
+*Screenshots and the replay use generated demo data.*
+
+## Demo mode
+
+`/demo` runs the whole app without an account: about 110 made-up trades, a few journal notes and a backtest session with made-up 1-minute candles. You can add trades, write notes and trade the replay. Nothing is sent to a server: the demo never talks to Supabase or the API, and everything stays in the current browser tab (closing the tab resets it). Uploading your own candles and real market data need an account.
 
 ## How it runs
 
@@ -36,18 +42,18 @@ npm run deploy       # build + upload to Cloudflare Pages (needs `npx wrangler l
 npm run deploy:api   # deploy the Edge Function (needs the Supabase CLI, logged in)
 ```
 
-Database changes live in `supabase/migrations/` (apply with `supabase db query --linked -f <file>`).
+Database changes live in `supabase/migrations/`. Direct Postgres access is blocked by a network restriction, so apply them through the Management API: `scripts/sql.sh supabase/migrations/<file>.sql` (uses the Supabase CLI login).
 
 Edge Function secrets (never in git):
 
 ```bash
 supabase secrets set --project-ref owbkhrdsucyexlvlrdca OWNER_EMAILS=you@example.com
-supabase secrets set --project-ref owbkhrdsucyexlvlrdca DATABENTO_API_KEY=db-... DATABENTO_MAX_COST=1
+supabase secrets set --project-ref owbkhrdsucyexlvlrdca DATABENTO_API_KEY=db-... DATABENTO_MAX_COST=1 DATABENTO_MONTHLY_BUDGET=20
 ```
 
 ## Accounts and data
 
-- Email + password login, password reset, and password change under **Settings**. Each user only sees their own rows (row-level security).
+- Email + password login, password reset, password change and optional two-factor login (authenticator app) under **Settings**. Sign-up is closed for now; visitors use the demo. Each user only sees their own rows (row-level security), and with two-factor on, not even a correct password alone unlocks them.
 - The first login in a browser that still has data from the offline version offers to import it.
 - The API only answers logged-in users. Databento is only offered to accounts in `OWNER_EMAILS` (CME data may not be shown to other people without a distribution licence). Uploaded CSV candles are private to the user who uploaded them.
 - Supabase emails (confirmation, reset) currently use Supabase's built-in sender, which only delivers to members of the Supabase organization. Before inviting other users, set up custom SMTP.
@@ -59,7 +65,7 @@ supabase secrets set --project-ref owbkhrdsucyexlvlrdca DATABENTO_API_KEY=db-...
 - **Calendar** – monthly P&L calendar with weekly totals; click a day to open it in the journal.
 - **Journal** – per-day stats, trades, P&L by trade and a journal note for any day.
 - **Reports** – breakdowns by setup, symbol, weekday, hour and side.
-- **Backtesting** – bar-by-bar replay of historical 1-minute data:
+- **Backtesting** – bar-by-bar replay of 1-minute candles (made-up demo data, your own CSV uploads, or CME futures via Databento for the owner account):
   - sessions you can pause and resume (position and replay time are saved)
   - 1m / 5m / 15m / 1h candles built from 1-minute data, with the current candle forming live
   - play / step one minute / step one candle, 1×–60× speed, jump to any date and time (New York time)
@@ -73,19 +79,20 @@ supabase secrets set --project-ref owbkhrdsucyexlvlrdca DATABENTO_API_KEY=db-...
 
 | Source | Markets | Cost | Setup |
 |---|---|---|---|
-| Databento | CME futures (ES, NQ, CL, GC, …) | pay per download, 1-min bars are cheap | API key in `.env` |
-| Demo data | anything | free (made-up prices) | none |
-| CSV upload | anything | whatever your vendor charges | upload on the Backtesting page |
+| Databento | CME futures (ES, NQ, CL, GC, …) | pay per download, 1-min bars are cheap | Edge Function secret, owner accounts only |
+| Demo data | anything | free (made-up prices, generated in the browser) | none |
+| CSV upload | anything | whatever your vendor charges | upload on the Backtesting page (private per user) |
 
 ### Databento setup
 
 1. Create an account at https://databento.com and copy your API key from the portal.
-2. `cp .env.example .env` and set `DATABENTO_API_KEY=...`
-3. Restart `npm run dev`.
+2. Store it as an Edge Function secret (never in the repo):
+   `supabase secrets set --project-ref owbkhrdsucyexlvlrdca DATABENTO_API_KEY=db-... DATABENTO_MAX_COST=1`
+3. Make sure your account's email is in `OWNER_EMAILS`. No redeploy needed; secrets apply on the next request.
 
 Tradebook uses the continuous highest-volume contract (`ES.v.0`), so rolls happen automatically; prices are not back-adjusted, so roll days can show a jump. The contract in use is shown next to the symbol during replay.
 
-**Costs:** before downloading, the server asks Databento for the price. If it is above `DATABENTO_MAX_COST` (default $1) the app asks you to confirm. Downloaded days are saved in `data/cache/` and never downloaded again (except the most recent day, which may still be incomplete). Identical requests made at the same time are merged, so nothing is paid for twice.
+**Costs:** before downloading, the Edge Function asks Databento for the price. If one request costs more than `DATABENTO_MAX_COST` (default $1), the app asks you to confirm. Downloaded days are cached in the private Supabase Storage bucket `candles` and never downloaded again (except the most recent day, which may still be incomplete). Identical requests made at the same time are merged, so nothing is paid for twice.
 
 ### CSV format
 
@@ -105,6 +112,7 @@ src/
   lib/instruments.js    futures specs (point value, tick size)
   lib/candles.js        time zones, timeframe aggregation, candle CSV parser
   lib/demoData.js       demo candles generated in the browser
+  lib/demoStore.js      demo mode (/demo): made-up data in the browser tab, no backend
   lib/marketData.js     client for the API
   components/           charts, replay chart (lightweight-charts), trade table, trade form
   pages/                Dashboard, Trades, Calendar, Journal, Reports, Backtest, ReplaySession, Settings, Login
@@ -120,7 +128,7 @@ Add a provider object in `supabase/functions/api/index.ts` with `fetchRange({ sy
 - Limit and stop entry orders, scaling in/out, partial exits
 - Drawing tools and indicators on the replay chart (VWAP, EMAs, session levels)
 - Automated backtests from written rules
-- Backend + auth (e.g. Supabase) so journal data syncs across devices
+- Before opening sign-ups to everyone: custom SMTP for auth emails, a per-user storage quota for CSV uploads, and a monthly Databento budget
 
 ## Security
 

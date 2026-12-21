@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import TradeForm from './components/TradeForm.jsx';
 import { sampleTrades } from './lib/sample.js';
 import { fmtMoney, summarize, tone } from './lib/stats.js';
+import { DEMO_USER, useDemoStore } from './lib/demoStore.js';
 import { isBacktest, useStore } from './lib/store.js';
 import { supabase } from './lib/supabase.js';
 import Backtest from './pages/Backtest.jsx';
@@ -24,8 +25,17 @@ const PAGES = [
 
 const VIEWS = [['live', 'Live'], ['backtest', 'Backtest'], ['all', 'All']];
 
-export default function App({ user }) {
-  const store = useStore(user);
+/** Logged-in app: data in Supabase. */
+export function LiveApp({ user }) {
+  return <App user={user} store={useStore(user)} />;
+}
+
+/** Demo mode (/demo): no login, made-up data, nothing leaves this browser tab. */
+export function DemoApp() {
+  return <App user={DEMO_USER} store={useDemoStore()} demo />;
+}
+
+function App({ user, store, demo = false }) {
   const { notes } = store;
   const [page, setPage] = useState('dashboard');
   const [view, setView] = useState('live'); // which trades the analytics pages show
@@ -46,6 +56,8 @@ export default function App({ user }) {
   const loadSample = () => store.addTrades(sampleTrades());
   const clearAll = () => confirm('Delete ALL trades, journal notes and backtest sessions? This cannot be undone.') && store.clearAll();
   const signOut = () => supabase().auth.signOut();
+  const resetDemo = () => confirm('Reset the demo to its original made-up data?') && store.reset();
+  const pages = demo ? PAGES.filter(([id]) => id !== 'settings') : PAGES;
   const importLocal = async () => {
     const n = await store.importLocal();
     if (n) alert(`Imported ${n} trades from this browser into your account.`);
@@ -57,7 +69,7 @@ export default function App({ user }) {
         <div className="brand"><span className="logo">T</span> Tradebook</div>
         <button className="btn primary block" onClick={() => setEditing({ source: view === 'backtest' ? 'backtest' : 'live' })}>+ Add trade</button>
         <nav>
-          {PAGES.map(([id, label, icon]) => (
+          {pages.map(([id, label, icon]) => (
             <button key={id} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => setPage(id)}>
               <span className="nav-icon">{icon}</span>{label}
             </button>
@@ -73,17 +85,37 @@ export default function App({ user }) {
           <div className="muted small">All-time ({view})</div>
           <div className={`sidebar-net ${tone(net)}`}>{fmtMoney(net)}</div>
           <div className="row small">
-            <button className="link" onClick={loadSample}>Add sample data</button>
+            {demo
+              ? <button className="link" onClick={resetDemo}>Reset demo</button>
+              : <button className="link" onClick={loadSample}>Add sample data</button>}
             {store.trades.length > 0 && <button className="link danger" onClick={clearAll}>Clear all</button>}
           </div>
           <div className="account">
-            <span className="muted small" title={user.email}>{user.email}</span>
-            <button className="link" onClick={signOut}>Log out</button>
+            {demo ? (
+              <>
+                <span className="pill demo-pill">Demo</span>
+                <a className="link" href="/">Log in</a>
+              </>
+            ) : (
+              <>
+                <span className="muted small" title={user.email}>{user.email}</span>
+                <button className="link" onClick={signOut}>Log out</button>
+              </>
+            )}
           </div>
         </div>
       </aside>
 
       <main className="main">
+        {demo && (
+          <div className="banner demo-banner">
+            <span><strong>Demo mode.</strong> All trades and prices here are made up. Nothing you do is saved beyond this browser tab.</span>
+            <div className="row">
+              <button className="link" onClick={resetDemo}>Reset</button>
+              <a className="btn" href="/">Log in</a>
+            </div>
+          </div>
+        )}
         {store.error && (
           <div className="banner neg-banner">
             <span>{store.error}</span>
@@ -123,8 +155,8 @@ export default function App({ user }) {
           />
         )}
         {page === 'reports' && <Reports trades={trades} />}
-        {page === 'backtest' && <Backtest store={store} onEdit={setEditing} />}
-        {page === 'settings' && <Settings user={user} />}
+        {page === 'backtest' && <Backtest store={store} onEdit={setEditing} demo={demo} />}
+        {page === 'settings' && !demo && <Settings user={user} />}
         </>}
       </main>
 

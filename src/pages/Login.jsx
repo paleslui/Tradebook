@@ -81,7 +81,7 @@ export default function Login({ initialMode = 'signin', onDone }) {
         <div className="login-links small">
           {mode === 'signin' && (
             <>
-              <button type="button" className="link" onClick={() => go('signup')}>Create an account</button>
+              <span className="muted">New accounts are closed for now.</span>
               <button type="button" className="link" onClick={() => go('reset')}>Forgot password?</button>
             </>
           )}
@@ -89,6 +89,10 @@ export default function Login({ initialMode = 'signin', onDone }) {
             <button type="button" className="link" onClick={() => go('signin')}>Back to log in</button>
           )}
         </div>
+
+        {mode === 'signin' && (
+          <a className="btn block demo-link" href="/demo">Try the demo, no account needed</a>
+        )}
       </form>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase.js';
+import { TwoFactorSettings } from './TwoFactor.jsx';
 
 export default function Settings({ user }) {
   return (
@@ -13,6 +14,7 @@ export default function Settings({ user }) {
           <button className="btn" onClick={() => supabase().auth.signOut()}>Log out</button>
         </div>
       </section>
+      <TwoFactorSettings />
       <ChangePassword email={user.email} />
     </div>
   );
