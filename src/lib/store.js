@@ -9,7 +9,8 @@ import { supabase } from './supabase.js';
 const LOCAL_KEY = 'tradebook:v1'; // where the old browser-only version kept its data
 const EMPTY = { trades: [], notes: {}, sessions: [] };
 
-export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+// Random, unguessable ids (trades and sessions share one id space across all accounts).
+export const newId = () => crypto.randomUUID();
 
 /** Trades without a source are live trades. */
 export const isBacktest = (t) => t.source === 'backtest';

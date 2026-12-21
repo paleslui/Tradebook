@@ -47,7 +47,7 @@ Database changes live in `supabase/migrations/`. Direct Postgres access is block
 Edge Function secrets (never in git):
 
 ```bash
-supabase secrets set --project-ref owbkhrdsucyexlvlrdca OWNER_EMAILS=you@example.com
+supabase secrets set --project-ref owbkhrdsucyexlvlrdca OWNER_USER_IDS=<your auth user id>
 supabase secrets set --project-ref owbkhrdsucyexlvlrdca DATABENTO_API_KEY=db-... DATABENTO_MAX_COST=1 DATABENTO_MONTHLY_BUDGET=20
 ```
 
@@ -55,7 +55,7 @@ supabase secrets set --project-ref owbkhrdsucyexlvlrdca DATABENTO_API_KEY=db-...
 
 - Email + password login, password reset, password change and optional two-factor login (authenticator app) under **Settings**. Sign-up is closed for now; visitors use the demo. Each user only sees their own rows (row-level security), and with two-factor on, not even a correct password alone unlocks them.
 - The first login in a browser that still has data from the offline version offers to import it.
-- The API only answers logged-in users. Databento is only offered to accounts in `OWNER_EMAILS` (CME data may not be shown to other people without a distribution licence). Uploaded CSV candles are private to the user who uploaded them.
+- The API only answers logged-in users. Databento is only offered to accounts whose user id is in `OWNER_USER_IDS` (CME data may not be shown to other people without a distribution licence). Uploaded CSV candles are private to the user who uploaded them.
 - Supabase emails (confirmation, reset) currently use Supabase's built-in sender, which only delivers to members of the Supabase organization. Before inviting other users, set up custom SMTP.
 
 ## Features
@@ -88,7 +88,7 @@ supabase secrets set --project-ref owbkhrdsucyexlvlrdca DATABENTO_API_KEY=db-...
 1. Create an account at https://databento.com and copy your API key from the portal.
 2. Store it as an Edge Function secret (never in the repo):
    `supabase secrets set --project-ref owbkhrdsucyexlvlrdca DATABENTO_API_KEY=db-... DATABENTO_MAX_COST=1`
-3. Make sure your account's email is in `OWNER_EMAILS`. No redeploy needed; secrets apply on the next request.
+3. Make sure your account's user id (Supabase › Authentication › Users) is in `OWNER_USER_IDS`. No redeploy needed; secrets apply on the next request.
 
 Tradebook uses the continuous highest-volume contract (`ES.v.0`), so rolls happen automatically; prices are not back-adjusted, so roll days can show a jump. The contract in use is shown next to the symbol during replay.
 

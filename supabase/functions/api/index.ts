@@ -10,8 +10,11 @@
  *   <provider>/<SYMBOL>/<YYYY-MM-DD>.json      shared (e.g. databento)
  *   csv/<user id>/<SYMBOL>/<YYYY-MM-DD>.json   private uploads
  *
- * Secrets (supabase secrets set …): OWNER_EMAILS, DATABENTO_API_KEY, DATABENTO_MAX_COST,
- * DATABENTO_MONTHLY_BUDGET (USD, default 20).
+ * Secrets (supabase secrets set …): OWNER_USER_IDS (comma-separated auth user ids), DATABENTO_API_KEY,
+ * DATABENTO_MAX_COST, DATABENTO_MONTHLY_BUDGET (USD, default 20).
+ *
+ * Server access uses the project's new secret API key (SUPABASE_SECRET_KEYS, provided by Supabase).
+ * The legacy service_role JWT is not used, so the legacy keys and the old JWT secret can stay revoked.
  *
  * Security: users with a verified authenticator must present a two-factor session (aal2) for every
  * route; paid data additionally requires two-factor login and stays under the monthly budget.
@@ -25,8 +28,17 @@ const BUCKET = 'candles';
 const MAX_DAYS = 62;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
-  auth: { persistSession: false },
+/** The project's secret API key (sb_secret_…). Never the legacy service_role JWT. */
+function secretKey(): string {
+  try {
+    const key = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default;
+    if (typeof key === 'string' && key.startsWith('sb_secret_')) return key;
+  } catch { /* fall through */ }
+  throw new Error('SUPABASE_SECRET_KEYS has no default secret key');
+}
+
+const admin = createClient(Deno.env.get('SUPABASE_URL')!, secretKey(), {
+  auth: { persistSession: false, autoRefreshToken: false },
 });
 
 // ---- helpers ------------------------------------------------------------------
@@ -142,9 +154,13 @@ async function getUser(req: Request): Promise<Caller> {
 
 const hasMfa = (u: User) => (u.factors || []).some((f) => f.status === 'verified');
 
+/**
+ * Owners are identified by their auth user id, which never changes, rather than by e-mail address,
+ * which can be changed or re-registered. Their address must also be confirmed.
+ */
 function isOwner(user: User) {
-  const owners = (Deno.env.get('OWNER_EMAILS') || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  return Boolean(user.email) && owners.includes(user.email!.toLowerCase());
+  const owners = (Deno.env.get('OWNER_USER_IDS') || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return owners.includes(user.id.toLowerCase()) && Boolean(user.email_confirmed_at);
 }
 
 // ---- providers ----------------------------------------------------------------
@@ -243,9 +259,15 @@ async function monthSpend(provider: string) {
   return Number(data?.usd || 0);
 }
 
-async function addSpend(provider: string, usd: number) {
-  const { error } = await admin.rpc('add_api_spend', { p_provider: provider, p_month: month(), p_usd: usd });
+/**
+ * Checks the budget and books the cost in one locked database step (reserve_api_spend), so requests
+ * running at the same time can't together go over the budget. Booked before downloading, so a failed
+ * download can't be used to get data without it counting.
+ */
+async function reserveSpend(provider: string, usd: number, budget: number) {
+  const { data, error } = await admin.rpc('reserve_api_spend', { p_provider: provider, p_month: month(), p_usd: usd, p_budget: budget });
   if (error) throw new Error(`spend booking failed: ${error.message}`);
+  return data === true;
 }
 
 // ---- routes -------------------------------------------------------------------
@@ -277,18 +299,18 @@ async function getCandles(q: URLSearchParams, user: Caller) {
     const runs = contiguousRuns(missing).map((run) => ({ symbol, start: run[0], end: nextDay(run[run.length - 1]), days: run }));
     if (provider.estimateCost) {
       for (const r of runs) cost += await provider.estimateCost(r);
-      const spent = await monthSpend(provider.id);
-      const budget = Number(Deno.env.get('DATABENTO_MONTHLY_BUDGET') || 20);
-      if (spent + cost > budget) {
-        throw new HttpError(402, `Monthly data budget reached: $${spent.toFixed(2)} of $${budget.toFixed(2)} used, this download would cost about $${cost.toFixed(2)}.`);
-      }
+      if (!Number.isFinite(cost) || cost < 0) throw new HttpError(502, 'Could not get a price for this range.');
       if (cost > provider.maxCost!() && q.get('confirm') !== '1') {
         throw new HttpError(402, `Downloading this range costs about $${cost.toFixed(2)}, above your limit of $${provider.maxCost!().toFixed(2)}.`, {
           cost, needsConfirm: true,
         });
       }
+      const budget = Number(Deno.env.get('DATABENTO_MONTHLY_BUDGET') || 20);
+      if (cost > 0 && !(await reserveSpend(provider.id, cost, budget))) {
+        const spent = await monthSpend(provider.id);
+        throw new HttpError(402, `Monthly data budget reached: $${spent.toFixed(2)} of $${budget.toFixed(2)} used, this download would cost about $${cost.toFixed(2)}.`);
+      }
     }
-    if (cost > 0) await addSpend(provider.id, cost); // booked before downloading, so failures can't be used to bypass the budget
     for (const r of runs) {
       const grouped = groupByDay(await provider.fetchRange(r));
       await Promise.all(r.days.map(async (day) => {
