@@ -138,13 +138,11 @@ See [SECURITY.md](SECURITY.md) for how the app is protected and how to report a 
 
 Copyright © 2026 Luigi Palese.
 
-Licensed under the GNU Affero General Public License, version 3 ([LICENSE](LICENSE)).
-You may use, study and change this software. If you distribute it, or run a
-modified version as a network service, you must publish your source under the
-same license.
+Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+You may read, use, change and share this software for any noncommercial
+purpose. Commercial use needs permission: info@novus-opus.ch.
 
-Versions published before 20 December 2026 were dual-licensed MIT or Apache-2.0.
-
-For other licensing terms, write to info@novus-opus.ch.
+Versions published before 27 December 2026 were released under AGPL-3.0, and
+versions before 20 December 2026 under MIT or Apache-2.0.
 
 Charts by [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) (Apache 2.0).
