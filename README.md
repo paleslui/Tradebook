@@ -2,6 +2,14 @@
 
 A trading journal with backtesting, inspired by TradeZella.
 
+> **Version 1, as of December 2026.** This repository shows an earlier version of Tradebook.
+> Newer versions are developed privately and are published here with a delay. The live site
+> may already run a newer version than the code here.
+>
+> Pull requests are not accepted, because published code also feeds the private versions.
+> Bug reports and ideas are welcome as issues; security problems go through
+> [SECURITY.md](SECURITY.md).
+
 Live: https://tradebook.novus-opus.ch · **Try the demo, no account needed: https://tradebook.novus-opus.ch/demo**
 
 ![Backtesting replay in the demo](docs/replay.gif)

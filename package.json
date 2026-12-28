@@ -1,7 +1,7 @@
 {
   "name": "tradebook",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "A trading journal with backtesting. Static app on Cloudflare Pages, data and API on Supabase.",
   "license": "PolyForm-Noncommercial-1.0.0",
